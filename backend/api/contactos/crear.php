@@ -45,6 +45,36 @@ try {
         responder(false, 'Debe seleccionar una foto para el contacto.');
     }
 
+    // Límites tomados del esquema (REQ-13) para no romper el INSERT.
+    if (mb_strlen($nombre) > 100) {
+        responder(false, 'El nombre no puede superar los 100 caracteres.');
+    }
+
+    if (mb_strlen($apellido) > 100) {
+        responder(false, 'El apellido no puede superar los 100 caracteres.');
+    }
+
+    if (mb_strlen($telefono) > 20) {
+        responder(false, 'El teléfono no puede superar los 20 caracteres.');
+    }
+
+    if (mb_strlen($email) > 120) {
+        responder(false, 'El email no puede superar los 120 caracteres.');
+    }
+
+    if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        responder(false, 'El email indicado no es válido.');
+    }
+
+    if (mb_strlen($direccion) > 255) {
+        responder(false, 'La dirección no puede superar los 255 caracteres.');
+    }
+
+    if (strlen($notas) > 65535) {
+        responder(false, 'Las notas son demasiado largas.');
+    }
+
+
     // REQ-12: subirImagen() valida formato (JPG, PNG, WEBP) y tamaño, guarda el
     // archivo en /api/uploads/contactos/ y devuelve su URL pública completa.
     $fotoSubida = subirImagen((array) $_FILES['foto'], 'contactos');
