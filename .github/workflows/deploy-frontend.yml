@@ -1,0 +1,139 @@
+name: Frontend · GitHub Pages
+
+# Publica frontend/dist en GitHub Pages.
+#
+# Requiere, una sola vez, en el repositorio:
+#   Settings > Pages > Build and deployment > Source: GitHub Actions
+#   Settings > Secrets and variables > Actions > Variables:
+#     API_URL = https://<cuenta>.alwaysdata.net/api   (REQ-04 y REQ-15)
+#
+# La URL del API NO se escribe en el código: se inyecta en
+# frontend/public/config.json durante la compilación, así que el repositorio
+# sigue funcionando en local con http://localhost:8000/api.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/deploy-frontend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Construir el sitio
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Verificar que API_URL esté definida
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          if [ -z "${API_URL:-}" ]; then
+            echo "::error title=Falta API_URL::Defina la variable API_URL en Settings > Secrets and variables > Actions > Variables, por ejemplo https://cuenta.alwaysdata.net/api"
+            exit 1
+          fi
+
+      - name: Inyectar la URL del API en config.json
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs"
+
+            const ruta = "public/config.json"
+            const url = process.env.API_URL.trim().replace(/\/+$/, "")
+
+            if (!/^https?:\/\/[^\s]+$/.test(url)) {
+              console.error(`API_URL no es una URL absoluta válida: ${url}`)
+              process.exit(1)
+            }
+
+            const configuracion = JSON.parse(readFileSync(ruta, "utf8"))
+            configuracion.API_URL = url
+            writeFileSync(ruta, JSON.stringify(configuracion, null, 4) + "\n")
+            console.log(readFileSync(ruta, "utf8"))
+          '
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Comprobar el artefacto
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          # Sin Jekyll no se ignoran carpetas que empiezan con guion bajo.
+          touch dist/.nojekyll
+
+          test -f dist/index.html || { echo "::error::falta dist/index.html"; exit 1; }
+          test -f dist/config.json || { echo "::error::falta dist/config.json"; exit 1; }
+          test -f dist/.nojekyll || { echo "::error::falta dist/.nojekyll"; exit 1; }
+
+          # Se compara con la misma normalización que usa la inyección.
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+
+            const esperado = process.env.API_URL.trim().replace(/\/+$/, "")
+            const configuracion = JSON.parse(readFileSync("dist/config.json", "utf8"))
+
+            if (configuracion.API_URL !== esperado) {
+              console.error(`dist/config.json tiene "${configuracion.API_URL}", se esperaba "${esperado}"`)
+              process.exit(1)
+            }
+
+            console.log(`URL del API en el artefacto: ${configuracion.API_URL}`)
+          '
+
+          # GitHub Pages sirve el sitio bajo /<repositorio>/: las rutas deben ser relativas.
+          if grep -rqE 'src="/assets/|href="/assets/' dist/index.html; then
+            echo "::error::dist/index.html usa rutas absolutas; revise base en vite.config.js"
+            exit 1
+          fi
+
+          ls -la dist
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Empaquetar el sitio
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+  deploy:
+    name: Publicar en GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacion.outputs.page_url }}
+
+    steps:
+      - name: Publicar
+        id: publicacion
+        uses: actions/deploy-pages@v4

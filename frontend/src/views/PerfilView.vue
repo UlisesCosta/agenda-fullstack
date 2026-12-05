@@ -4,7 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 
 import AppAlert from '@/components/AppAlert.vue'
 import FotoAvatar from '@/components/FotoAvatar.vue'
-import { apiFetch } from '@/services/api'
+import { apiFetch } from '@/config/api'
 import { cerrarSesion, obtenerPerfil } from '@/services/auth'
 import { useAuthStore } from '@/stores/auth'
 import {

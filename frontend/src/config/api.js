@@ -1,5 +1,56 @@
-import { getApiUrl } from '@/config/api'
 import { useAuthStore } from '@/stores/auth'
+
+/**
+ * Caché de la URL del API durante la vida de la página.
+ *
+ * @type {string|null}
+ */
+let urlApiCache = null
+
+/**
+ * URL base del API, leída en tiempo de ejecución desde `./config.json` (REQ-04).
+ *
+ * Se usa ruta relativa —no absoluta— para que funcione tanto en local como bajo
+ * el subdirectorio de GitHub Pages, y se memoriza para no pedir el archivo en
+ * cada petición.
+ *
+ * @returns {Promise<string>} URL base del API, sin barra final.
+ */
+export async function getApiUrl() {
+    if (urlApiCache !== null) {
+        return urlApiCache
+    }
+
+    let respuesta
+
+    try {
+        respuesta = await fetch('./config.json', { cache: 'no-store' })
+    } catch {
+        throw new Error('No se pudo leer ./config.json.')
+    }
+
+    if (!respuesta.ok) {
+        throw new Error(`No se pudo leer ./config.json (HTTP ${respuesta.status}).`)
+    }
+
+    let configuracion
+
+    try {
+        configuracion = await respuesta.json()
+    } catch {
+        throw new Error('./config.json no contiene un JSON válido.')
+    }
+
+    const url = typeof configuracion?.API_URL === 'string' ? configuracion.API_URL.trim() : ''
+
+    if (url === '') {
+        throw new Error('./config.json no define API_URL.')
+    }
+
+    urlApiCache = url.replace(/\/+$/, '')
+
+    return urlApiCache
+}
 
 /**
  * Envoltorio único de las peticiones HTTP al API .

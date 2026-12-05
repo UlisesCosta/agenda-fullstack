@@ -1,0 +1,192 @@
+name: Backend · AlwaysData
+
+# Revisa la sintaxis PHP y publica backend/api en AlwaysData (o cualquier
+# hosting PHP con SSH y rsync), cumpliendo REQ-15: nada de localhost ni de
+# túneles.
+#
+# Requiere, una sola vez:
+#   Settings > Secrets and variables > Actions > Secrets:
+#     ALWAYSDATA_SSH_KEY    clave privada SSH (par de la que se cargó en AlwaysData)
+#     ALWAYSDATA_SSH_HOST   ssh-<cuenta>.alwaysdata.net
+#     ALWAYSDATA_SSH_USER   <cuenta>
+#     DB_HOST               mysql-<cuenta>.alwaysdata.net
+#     DB_NAME               base creada en AlwaysData
+#     DB_USER               usuario MySQL de AlwaysData
+#     DB_PASSWORD           contraseña de ese usuario
+#   Variables:
+#     ALWAYSDATA_TARGET_DIR carpeta del sitio, normalmente ~/www
+#     DB_PORT               3306 (o el que indique AlwaysData)
+#     API_PUBLIC_URL        https://<cuenta>.alwaysdata.net/api
+#
+# El .env de producción se genera en el runner a partir de los secretos y se
+# sube con permisos 600: nunca vive en el repositorio.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    name: Revisar el backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar PHP
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq php-cli
+
+      - name: Revisar la sintaxis de todos los archivos PHP
+        run: |
+          fallo=0
+          while IFS= read -r archivo; do
+            php -l "$archivo" > /dev/null || fallo=1
+          done < <(find backend -name '*.php' -print)
+          if [ "$fallo" -ne 0 ]; then
+            echo "::error::Hay errores de sintaxis PHP"
+            exit 1
+          fi
+          echo "Sintaxis PHP correcta."
+
+  publicar:
+    name: Publicar en AlwaysData
+    needs: revisar
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Comprobar los datos del destino
+        env:
+          SSH_HOST: ${{ secrets.ALWAYSDATA_SSH_HOST }}
+          SSH_USER: ${{ secrets.ALWAYSDATA_SSH_USER }}
+          SSH_KEY: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          TARGET_DIR: ${{ vars.ALWAYSDATA_TARGET_DIR }}
+        run: |
+          faltan=""
+          for nombre in SSH_HOST SSH_USER SSH_KEY DB_HOST DB_NAME DB_USER DB_PASSWORD TARGET_DIR; do
+            if [ -z "${!nombre:-}" ]; then
+              faltan="$faltan $nombre"
+            fi
+          done
+
+          if [ -n "$faltan" ]; then
+            echo "::error title=Faltan datos de despliegue::Defina:$faltan"
+            exit 1
+          fi
+
+      - name: Preparar la clave SSH
+        env:
+          SSH_KEY: ${{ secrets.ALWAYSDATA_SSH_KEY }}
+          SSH_HOST: ${{ secrets.ALWAYSDATA_SSH_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_alwaysdata
+          chmod 600 ~/.ssh/id_alwaysdata
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "::error::No se pudo obtener la clave del host $SSH_HOST con ssh-keyscan"
+            exit 1
+          fi
+
+          echo "Clave SSH preparada."
+
+      - name: Generar el .env de producción
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ vars.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+        run: |
+          umask 077
+          {
+            echo "DB_HOST=$DB_HOST"
+            echo "DB_PORT=${DB_PORT:-3306}"
+            echo "DB_NAME=$DB_NAME"
+            echo "DB_USER=$DB_USER"
+            echo "DB_PASSWORD=$DB_PASSWORD"
+            echo "API_PUBLIC_URL=$API_PUBLIC_URL"
+          } > "$RUNNER_TEMP/prod.env"
+
+          chmod 600 "$RUNNER_TEMP/prod.env"
+
+          # Solo se informa cuáles quedaron definidas, nunca su valor.
+          for clave in DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD API_PUBLIC_URL; do
+            if grep -q "^$clave=..*" "$RUNNER_TEMP/prod.env"; then
+              echo "  $clave: definida"
+            else
+              echo "::warning::$clave quedó vacía en el .env"
+            fi
+          done
+
+      - name: Publicar el API
+        env:
+          SSH_HOST: ${{ secrets.ALWAYSDATA_SSH_HOST }}
+          SSH_USER: ${{ secrets.ALWAYSDATA_SSH_USER }}
+          TARGET_DIR: ${{ vars.ALWAYSDATA_TARGET_DIR }}
+        run: |
+          SSH_OPTS="-i $HOME/.ssh/id_alwaysdata -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
+          DESTINO="$SSH_USER@$SSH_HOST:$TARGET_DIR"
+
+          # Sin --delete a propósito: las fotos subidas viven en api/uploads y no
+          # deben borrarse desde el repositorio.
+          rsync -rlptz --chmod=D775,F664 --exclude 'tests/' --exclude '.env' \
+            -e "ssh $SSH_OPTS" \
+            backend/api/ "$DESTINO/api/"
+
+          # El .env va UN NIVEL POR ENCIMA del docroot: env.php lo busca en
+          # dirname(__DIR__, 3), así que no se puede pedir por HTTP.
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "umask 077; cat > '$TARGET_DIR/../.env'" \
+            < "$RUNNER_TEMP/prod.env"
+
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" \
+            "chmod 600 '$TARGET_DIR/../.env' 2>/dev/null; chmod 775 '$TARGET_DIR/api/uploads/usuarios' '$TARGET_DIR/api/uploads/contactos' 2>/dev/null || true"
+
+          # Una copia dentro del docroot sí sería accesible: se avisa, no se borra.
+          if ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "test -e '$TARGET_DIR/.env'"; then
+            echo "::warning title=.env dentro del docroot::Existe $TARGET_DIR/.env y podría servirse por HTTP. Bórrelo del servidor."
+          fi
+
+          echo "Publicado en $SSH_HOST:$TARGET_DIR"
+
+      - name: Comprobar que el API responde
+        env:
+          API_URL: ${{ vars.API_PUBLIC_URL }}
+        run: |
+          if [ -z "${API_URL:-}" ]; then
+            echo "::warning::Sin API_PUBLIC_URL no se puede comprobar la publicación"
+            exit 0
+          fi
+
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "$API_URL/auth/login.php" 2>/dev/null) || true
+          codigo="${codigo:-000}"
+
+          if [ "$codigo" != "200" ]; then
+            echo "::error::El preflight OPTIONS devolvió $codigo; revise el sitio en AlwaysData"
+            exit 1
+          fi
+
+          echo "API pública respondiendo OPTIONS 200."

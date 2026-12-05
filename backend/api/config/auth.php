@@ -65,10 +65,11 @@ function usuarioAutenticado(PDO $pdo): array
 
     if ($token === null) {
         http_response_code(401);
-        $cuerpo = ['success' => "false", 
+        $cuerpo = ['success' => false, 
             'message' => 'Token de autenticación no proporcionado.' 
             ];
         echo json_encode($cuerpo);
+        exit;
     }
 
     $consulta = $pdo->prepare(
@@ -82,7 +83,7 @@ function usuarioAutenticado(PDO $pdo): array
 
     if (!$usuario) {
         http_response_code(401);
-        $cuerpo = ['success' => "false", 
+        $cuerpo = ['success' => false, 
             'message' => 'Token inválido o sesión finalizada.' 
             ];
         echo json_encode($cuerpo);
@@ -93,7 +94,7 @@ function usuarioAutenticado(PDO $pdo): array
 
     if ($expiracion === '' || strtotime($expiracion) <= time()) {
         http_response_code(401);
-        $cuerpo = ['success' => "false", 
+        $cuerpo = ['success' => false, 
             'message' => 'La sesión expiró. Inicie sesión nuevamente' 
             ];
         echo json_encode($cuerpo);
