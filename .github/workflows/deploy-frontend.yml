@@ -69,16 +69,20 @@ jobs:
 
             const { API_URL } = JSON.parse(readFileSync("dist/config.json", "utf8"))
 
-            if (typeof API_URL !== "string" || !/^https?:\/\/[^\s]+$/.test(API_URL)) {
+            // La app normaliza la URL al leerla (getApiUrl recorta las barras
+            // finales), así que la comprobación valida la base efectiva.
+            const base = typeof API_URL === "string" ? API_URL.trim().replace(/\/+$/, "") : ""
+
+            if (!/^https?:\/\/[^\s]+$/.test(base)) {
               console.error(`dist/config.json no tiene una API_URL absoluta: ${JSON.stringify(API_URL)}`)
               process.exit(1)
             }
 
-            if (/localhost|127\.0\.0\.1/.test(API_URL)) {
-              console.log("::warning title=API_URL local::dist/config.json apunta a " + API_URL + "; el sitio publicado no va a encontrar el API.")
+            if (/localhost|127\.0\.0\.1/.test(base)) {
+              console.log("::warning title=API_URL local::dist/config.json apunta a " + base + "; el sitio publicado no va a encontrar el API.")
             }
 
-            console.log(`URL del API publicada: ${API_URL}`)
+            console.log(`Base del API que usará la app: ${base}`)
           '; then
             echo "::error::dist/config.json no sirve para publicar"
             exit 1
