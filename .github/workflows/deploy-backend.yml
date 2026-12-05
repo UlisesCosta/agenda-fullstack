@@ -183,14 +183,14 @@ jobs:
 
       - name: Comprobar que el API responde
         env:
-          API_URL: ${{ vars.API_PUBLIC_URL }}
+          API_BASE: ${{ vars.API_PUBLIC_URL }}
         run: |
-          if [ -z "${API_URL:-}" ]; then
+          if [ -z "${API_BASE:-}" ]; then
             echo "::warning::Sin API_PUBLIC_URL no se puede comprobar la publicación"
             exit 0
           fi
 
-          codigo=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "$API_URL/auth/login.php" 2>/dev/null) || true
+          codigo=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS "${API_BASE%/}/auth/login.php" 2>/dev/null) || true
           codigo="${codigo:-000}"
 
           if [ "$codigo" != "200" ]; then
