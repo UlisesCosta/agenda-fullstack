@@ -4,12 +4,11 @@ name: Frontend · GitHub Pages
 #
 # Requiere, una sola vez, en el repositorio:
 #   Settings > Pages > Build and deployment > Source: GitHub Actions
-#   Settings > Secrets and variables > Actions > Variables:
-#     API_URL = https://<cuenta>.alwaysdata.net/api   (REQ-04 y REQ-15)
 #
-# La URL del API NO se escribe en el código: se inyecta en
-# frontend/public/config.json durante la compilación, así que el repositorio
-# sigue funcionando en local con http://localhost:8000/api.
+# La URL del API no se escribe en el código: vive en frontend/public/config.json
+# y se lee en tiempo de ejecución (REQ-04). Este workflow NO la modifica: para
+# apuntar el frontend al API de otro equipo, se edita ese archivo y se vuelve a
+# desplegar. Ningún componente conoce la URL.
 
 on:
   push:
@@ -50,42 +49,10 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
-      - name: Verificar que API_URL esté definida
-        env:
-          API_URL: ${{ vars.API_URL }}
-        run: |
-          if [ -z "${API_URL:-}" ]; then
-            echo "::error title=Falta API_URL::Defina la variable API_URL en Settings > Secrets and variables > Actions > Variables, por ejemplo https://cuenta.alwaysdata.net/api"
-            exit 1
-          fi
-
-      - name: Inyectar la URL del API en config.json
-        env:
-          API_URL: ${{ vars.API_URL }}
-        run: |
-          node --input-type=module -e '
-            import { readFileSync, writeFileSync } from "node:fs"
-
-            const ruta = "public/config.json"
-            const url = process.env.API_URL.trim().replace(/\/+$/, "")
-
-            if (!/^https?:\/\/[^\s]+$/.test(url)) {
-              console.error(`API_URL no es una URL absoluta válida: ${url}`)
-              process.exit(1)
-            }
-
-            const configuracion = JSON.parse(readFileSync(ruta, "utf8"))
-            configuracion.API_URL = url
-            writeFileSync(ruta, JSON.stringify(configuracion, null, 4) + "\n")
-            console.log(readFileSync(ruta, "utf8"))
-          '
-
       - name: Compilar
         run: npm run build
 
       - name: Comprobar el artefacto
-        env:
-          API_URL: ${{ vars.API_URL }}
         run: |
           # Sin Jekyll no se ignoran carpetas que empiezan con guion bajo.
           touch dist/.nojekyll
@@ -94,20 +61,28 @@ jobs:
           test -f dist/config.json || { echo "::error::falta dist/config.json"; exit 1; }
           test -f dist/.nojekyll || { echo "::error::falta dist/.nojekyll"; exit 1; }
 
-          # Se compara con la misma normalización que usa la inyección.
-          node --input-type=module -e '
+          # El archivo versionado es la única fuente de la URL (REQ-04): se
+          # valida su forma, no se sobrescribe. Así, apuntar el frontend al API
+          # de otro equipo es editar este archivo y volver a desplegar.
+          if ! node --input-type=module -e '
             import { readFileSync } from "node:fs"
 
-            const esperado = process.env.API_URL.trim().replace(/\/+$/, "")
-            const configuracion = JSON.parse(readFileSync("dist/config.json", "utf8"))
+            const { API_URL } = JSON.parse(readFileSync("dist/config.json", "utf8"))
 
-            if (configuracion.API_URL !== esperado) {
-              console.error(`dist/config.json tiene "${configuracion.API_URL}", se esperaba "${esperado}"`)
+            if (typeof API_URL !== "string" || !/^https?:\/\/[^\s]+$/.test(API_URL)) {
+              console.error(`dist/config.json no tiene una API_URL absoluta: ${JSON.stringify(API_URL)}`)
               process.exit(1)
             }
 
-            console.log(`URL del API en el artefacto: ${configuracion.API_URL}`)
-          '
+            if (/localhost|127\.0\.0\.1/.test(API_URL)) {
+              console.log("::warning title=API_URL local::dist/config.json apunta a " + API_URL + "; el sitio publicado no va a encontrar el API.")
+            }
+
+            console.log(`URL del API publicada: ${API_URL}`)
+          '; then
+            echo "::error::dist/config.json no sirve para publicar"
+            exit 1
+          fi
 
           # GitHub Pages sirve el sitio bajo /<repositorio>/: las rutas deben ser relativas.
           if grep -rqE 'src="/assets/|href="/assets/' dist/index.html; then

@@ -220,21 +220,20 @@ El despliegue está automatizado con GitHub Actions:
 
 | Workflow | Se dispara con | Qué hace |
 |---|---|---|
-| `.github/workflows/deploy-frontend.yml` | cambios en `frontend/` sobre `main` | Instala, inyecta la URL del API en `config.json`, compila y publica `dist` en GitHub Pages |
+| `.github/workflows/deploy-frontend.yml` | cambios en `frontend/` sobre `main` | Instala, valida `config.json`, compila y publica `dist` en GitHub Pages |
 | `.github/workflows/deploy-backend.yml` | cambios en `backend/` sobre `main` | Valida la sintaxis PHP y publica `backend/api` en AlwaysData por SSH |
 
 ### Configuración única (una sola vez)
 
 1. **GitHub Pages:** *Settings → Pages → Build and deployment → Source: **GitHub Actions***.
-2. **Variable `API_URL`** en *Settings → Secrets and variables → Actions → Variables*, con la URL del API publicada. El repositorio guarda `http://localhost:8000/api` para desarrollo local; la URL de producción se inyecta al compilar, así que el código no se modifica.
+2. **URL del API:** editar `frontend/public/config.json` con la URL publicada. Es el único lugar donde vive (REQ-04). El repositorio guarda `http://localhost:8000/api` para desarrollo local y ese archivo se cambia antes de publicar. El workflow no lo modifica.
 3. **Backend en AlwaysData:** crear el sitio (tipo PHP) apuntando a `~/www`, la base de datos y el usuario MySQL, y cargar la clave pública SSH en el panel. El PHP del hosting necesita las extensiones **`pdo_mysql`** y **`mbstring`** habilitadas.
 
 ### Secretos y variables del despliegue
 
 | Nombre | Tipo | Valor |
 |---|---|---|
-| `API_URL` | Variable | `https://cuenta.alwaysdata.net/api` |
-| `API_PUBLIC_URL` | Variable | Igual que `API_URL` |
+| `API_PUBLIC_URL` | Variable | Igual que la URL del API: `https://cuenta.alwaysdata.net/api` |
 | `DB_PORT` | Variable | `3306` |
 | `ALWAYSDATA_TARGET_DIR` | Variable | `/home/CUENTA/www` (o `~/www`) |
 | `ALWAYSDATA_SSH_HOST` | Secreto | `ssh-cuenta.alwaysdata.net` |
@@ -249,6 +248,16 @@ El archivo `.env` de producción **no vive en el repositorio**: el workflow lo g
 
 - **Front-End:** en `vite.config.js` está configurado `base: './'` para que los recursos y `./config.json` carguen bajo el subdirectorio de GitHub Pages.
 - **Back-End:** se publica en un hosting PHP real con soporte de peticiones externas, como exige REQ-15 (no se aceptan `localhost` ni túneles).
+
+### Apuntar el frontend al API de otro equipo (REQ-01)
+
+El docente puede usar este frontend contra el back-end de otro equipo **sin modificar código fuente**. Se cambia una sola línea:
+
+```json
+{ "API_URL": "https://api-equipo2.alwaysdata.net/api" }
+```
+
+Ningún componente conoce la URL: `apiFetch()` la lee de `./config.json` en tiempo de ejecución. En desarrollo alcanza con recargar la página; en el sitio publicado, `dist/config.json` es una copia del archivo versionado, así que el cambio se publica en el siguiente despliegue. Por eso el workflow **no** sobrescribe ese archivo.
 
 ## 🤝 Interoperabilidad
 
