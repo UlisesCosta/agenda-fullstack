@@ -149,7 +149,16 @@ jobs:
           TARGET_DIR: ${{ vars.ALWAYSDATA_TARGET_DIR }}
         run: |
           SSH_OPTS="-i $HOME/.ssh/id_alwaysdata -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes"
-          DESTINO="$SSH_USER@$SSH_HOST:$TARGET_DIR"
+
+          # Se resuelve la ruta real en el servidor: así funciona tanto una ruta
+          # absoluta como ~/www (dentro de comillas simples el ~ no se expande).
+          REMOTE=$(ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "cd $TARGET_DIR && pwd") || {
+            echo "::error::No existe el directorio $TARGET_DIR en el servidor"
+            exit 1
+          }
+          echo "Destino real: $REMOTE"
+
+          DESTINO="$SSH_USER@$SSH_HOST:$REMOTE"
 
           # Sin --delete a propósito: las fotos subidas viven en api/uploads y no
           # deben borrarse desde el repositorio.
@@ -159,18 +168,18 @@ jobs:
 
           # El .env va UN NIVEL POR ENCIMA del docroot: env.php lo busca en
           # dirname(__DIR__, 3), así que no se puede pedir por HTTP.
-          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "umask 077; cat > '$TARGET_DIR/../.env'" \
+          ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "umask 077; cat > '$REMOTE/../.env'" \
             < "$RUNNER_TEMP/prod.env"
 
           ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" \
-            "chmod 600 '$TARGET_DIR/../.env' 2>/dev/null; chmod 775 '$TARGET_DIR/api/uploads/usuarios' '$TARGET_DIR/api/uploads/contactos' 2>/dev/null || true"
+            "chmod 600 '$REMOTE/../.env' 2>/dev/null; chmod 775 '$REMOTE/api/uploads/usuarios' '$REMOTE/api/uploads/contactos' 2>/dev/null || true"
 
           # Una copia dentro del docroot sí sería accesible: se avisa, no se borra.
-          if ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "test -e '$TARGET_DIR/.env'"; then
-            echo "::warning title=.env dentro del docroot::Existe $TARGET_DIR/.env y podría servirse por HTTP. Bórrelo del servidor."
+          if ssh $SSH_OPTS "$SSH_USER@$SSH_HOST" "test -e '$REMOTE/.env'"; then
+            echo "::warning title=.env dentro del docroot::Existe $REMOTE/.env y podría servirse por HTTP. Bórrelo del servidor."
           fi
 
-          echo "Publicado en $SSH_HOST:$TARGET_DIR"
+          echo "Publicado en $SSH_HOST:$REMOTE"
 
       - name: Comprobar que el API responde
         env:

@@ -236,7 +236,7 @@ El despliegue está automatizado con GitHub Actions:
 | `API_URL` | Variable | `https://cuenta.alwaysdata.net/api` |
 | `API_PUBLIC_URL` | Variable | Igual que `API_URL` |
 | `DB_PORT` | Variable | `3306` |
-| `ALWAYSDATA_TARGET_DIR` | Variable | `~/www` |
+| `ALWAYSDATA_TARGET_DIR` | Variable | `/home/CUENTA/www` (o `~/www`) |
 | `ALWAYSDATA_SSH_HOST` | Secreto | `ssh-cuenta.alwaysdata.net` |
 | `ALWAYSDATA_SSH_USER` | Secreto | `cuenta` |
 | `ALWAYSDATA_SSH_KEY` | Secreto | Clave privada SSH del despliegue |
