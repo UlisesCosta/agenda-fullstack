@@ -76,3 +76,6 @@ desktop.ini
 /cypress/videos/
 /cypress/screenshots/
 __screenshots__/
+
+
+info/
