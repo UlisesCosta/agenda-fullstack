@@ -179,7 +179,7 @@ async function enviar() {
 
         <div class="campo">
           <label class="campo__etiqueta" for="registro-foto">
-            Foto de perfil <span class="campo__opcional">(opcional)</span>
+            Foto de perfil <span class="campo__opcional"></span>
           </label>
           <input
             id="registro-foto"
