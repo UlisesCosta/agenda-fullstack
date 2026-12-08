@@ -117,12 +117,7 @@ onMounted(() => {
           >
             Ver
           </RouterLink>
-          <RouterLink
-            :to="{ name: 'contacto-editar', params: { id: contacto.id } }"
-            class="boton boton--fantasma boton--pequeno"
-          >
-            Editar
-          </RouterLink>
+          
         </div>
       </li>
     </ul>
